@@ -3,11 +3,12 @@
 // error; ?link=slow keeps "Link it" busy for a minute; ?body=fail|empty|long shows the page text's
 // other states. Pure but for its timers (tests: demoServer.test.ts); main.tsx renders the page.
 
-import type { PageEditRequest } from '../editModel'
+import type { PageEditRequest, PageText } from '../editModel'
 import type { GraphModel, GraphPage } from '../model'
 import type { PageBodyResult } from '../PageBody'
 
 export const WRITER_ELSEWHERE = 'Read only: another ObsidiNote is writing in this vault.'
+export const DEMO_TEXT_FIXED = 'ObsidiNote writes the text of a meeting page itself, so a change here would not stay. Open the page in OneNote to add your own notes.'
 
 /** An invented page text: headings, lists, a task list, a table, a web link and a link to another
  *  page of the map (`other`). */
@@ -33,6 +34,7 @@ export interface DemoServer {
   linkMention: (a: GraphPage, b: GraphPage, log: (s: string) => void) => Promise<void>
   tagPages: (ids: string[], add: string[], remove: string[], log: (s: string) => void) => Promise<void>
   loadBody: (id: string) => Promise<PageBodyResult>
+  loadText: (id: string) => Promise<PageText>
 }
 
 /** The stand-ins over `start`, steered by the page's URL parameters `params`. */
@@ -74,6 +76,16 @@ export function createDemoServer(params: URLSearchParams, start: GraphModel): De
           if (body === 'empty') return resolve({ markdown: '', truncated: false })
           resolve({ truncated: body === 'long', markdown: demoPageText(model.pages.find((p) => p.id !== id)) })
         }, 300),
+      ),
+    // The Edit form's text field. ?text=fail|fixed shows its other states.
+    loadText: (id) =>
+      new Promise((resolve, reject) =>
+        setTimeout(() => {
+          const text = params.get('text')
+          if (text === 'fail') return reject(new Error('The page could not be read from OneNote. Try again.'))
+          if (text === 'fixed') return resolve({ markdown: '', editable: false, reason: DEMO_TEXT_FIXED })
+          resolve({ markdown: demoPageText(model.pages.find((p) => p.id !== id)), editable: true, reason: '' })
+        }, 150),
       ),
   }
 }

@@ -65,7 +65,8 @@ Describe 'Add of a text item through the real store' {
         (Get-FakeOutlineXml $w.f $page.id 'props') | Should Match 'topics: Security / Networking / Zero trust'
         $body = Get-FakeOutlineXml $w.f $page.id 'body'
         $body | Should Match '<a href="onenote:[^"]*">checks who the user is</a>'
-        $body | Should Match 'partner portal</a>'
+        # A link below core is listed, never put on the words (D-125).
+        $body | Should Not Match 'partner portal</a>'
     }
     It 'writes "Linked from" on the target pages' {
         $p1 = Find-FakePage $w.f 'Zero-trust networking'

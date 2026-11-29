@@ -3,7 +3,7 @@
 // (lib/Server.psm1 adds the route; step 2 builds the model). Every call carries
 // X-ObsidiNote: 1, which the server requires.
 
-import type { PageEditRequest } from './editModel'
+import type { PageEditRequest, PageText } from './editModel'
 import { parseMergePlan, parseMergeResult, type MergeAnswer } from './mergeModel'
 import { normalizeGraph, type GraphModel } from './model'
 import { parsePlan, parseResult, type RetireAction, type RetirePlan, type RetireResult } from './retireModel'
@@ -77,6 +77,23 @@ export async function fetchPageBody(page: string, source: { vault?: string; note
   const b = await answerOf(res)
   if (res.status !== 200) throw refusal(res, b)
   return { markdown: typeof b.markdown === 'string' ? b.markdown : '', truncated: b.truncated === true }
+}
+
+export const PAGE_TEXT_ROUTE = '/api/page/text'
+
+/**
+ * The page's own text for the Edit form (D-126): GET /api/page/text?page=<id>[&vault=] -> the text
+ * ObsidiNote wrote on the page as Markdown, or editable false with the server's reason (a page whose
+ * text ObsidiNote builds, or a text Markdown cannot keep). Never stored here. Throws GraphLoadError
+ * with the server's message (400, 404, 409, 500, 503).
+ */
+export async function fetchPageText(page: string, vault: string, signal?: AbortSignal, fetcher: typeof fetch = fetch): Promise<PageText> {
+  const q = new URLSearchParams({ page })
+  if (vault) q.set('vault', vault)
+  const res = await send(`${PAGE_TEXT_ROUTE}?${q}`, { cache: 'no-store', signal }, fetcher, true)
+  const b = await answerOf(res)
+  if (res.status !== 200) throw refusal(res, b)
+  return { markdown: typeof b.markdown === 'string' ? b.markdown : '', editable: b.editable === true, reason: typeof b.reason === 'string' ? b.reason : '' }
 }
 
 export const PAGE_EDIT_ROUTE = '/api/page/edit'

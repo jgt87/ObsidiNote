@@ -1,11 +1,13 @@
 // The page window's Edit form: title, type (another section moves the page), topics, aliases, summary, a link
-// page's address, and its links to other pages. Saving sends only what changed (editModel.ts); the
-// server writes only ObsidiNote's own parts of the page, never your own text in OneNote.
+// page's address, its links to other pages, and the page's own text (PageTextField.tsx, D-126).
+// Saving sends only what changed (editModel.ts); the server writes only ObsidiNote's own parts of
+// the page, never "Your notes".
 
 import { useEffect, useId, useMemo, useState, type FormEvent } from 'react'
 import { unavailable } from '../components/disabledGuard'
 import { Icon } from '../components/icons'
-import { editProblemAt, editRequest, formFor, linkChoices, moveNote, typeChoices, type EditField, type EditForm, type PageEditRequest } from './editModel'
+import { editProblemAt, editRequest, formFor, linkChoices, moveNote, textProblem, typeChoices, withText, type EditField, type EditForm, type PageEditRequest } from './editModel'
+import { PageTextField, usePageText, type LoadPageText } from './PageTextField'
 import type { GraphIndex } from './graphIndex'
 import type { GraphPage, Strength } from './model'
 import { ORIGINS, TYPED_LABEL } from '../model/origins'
@@ -17,6 +19,8 @@ interface Props {
   /** Saves the request; its rejection's message shows in the form. */
   onSave: (req: PageEditRequest) => Promise<unknown>
   onCancel: () => void
+  /** Reads the page's own text (GET /api/page/text); without it the form has no text field. */
+  loadText?: LoadPageText
 }
 
 const STRENGTHS: { value: Strength; label: string }[] = [
@@ -25,10 +29,11 @@ const STRENGTHS: { value: Strength; label: string }[] = [
   { value: 1, label: 'Weak' },
 ]
 
-export function PageEditForm({ index, page, onSave, onCancel }: Props) {
+export function PageEditForm({ index, page, onSave, onCancel, loadText }: Props) {
   const id = useId()
   const before = useMemo(() => formFor(index, page), [index, page])
   const [form, setForm] = useState<EditForm>(before)
+  const [text, setTextValue] = usePageText(page.id, loadText)
   const [busy, setBusy] = useState(false)
   const { error, errId, show, invalid } = useFieldError(id)
   const [pick, setPick] = useState('')
@@ -46,7 +51,8 @@ export function PageEditForm({ index, page, onSave, onCancel }: Props) {
     if (busy) return
     const problem = editProblemAt(form, isLink)
     if (problem) return show(problem.text, problem.field)
-    const req = editRequest(page, index.model.source.id, before, form)
+    if (textProblem(text)) return show(textProblem(text), { name: 'text' })
+    const req = withText(editRequest(page, index.model.source.id, before, form), page, index.model.source.id, text)
     if (!req) return onCancel()
     setBusy(true)
     show('', null)
@@ -123,6 +129,8 @@ export function PageEditForm({ index, page, onSave, onCancel }: Props) {
 
         <label htmlFor={`${id}-summary`}>Summary</label>
         <textarea id={`${id}-summary`} className="field kg-edit__area" rows={3} value={form.summary} onChange={(e) => set({ summary: e.target.value })} {...unavailable(busy)} readOnly={busy} {...invalid({ name: 'summary' })} />
+
+        <PageTextField id={id} text={text} busy={busy} onChange={setTextValue} invalid={invalid({ name: 'text' })} />
       </div>
 
       <fieldset className="kg-edit__links" {...unavailable(busy)}>
@@ -193,7 +201,7 @@ export function PageEditForm({ index, page, onSave, onCancel }: Props) {
         )}
       </div>
       <div className="kg-edit__actions">
-        <span className="kg-edit__hint">Your own text on the page is never changed.</span>
+        <span className="kg-edit__hint">“Your notes” on the page is never changed.</span>
         <button type="button" className="btn" onClick={onCancel} {...unavailable(busy)}>
           Cancel
         </button>

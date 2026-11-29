@@ -156,6 +156,8 @@ aliases, one-line summary). Output: strict JSON, for example
 ```
 - The harness checks every id Copilot returns against the index, so invented targets are
   dropped.
+- An anchor becomes a link in the text only for a link of strength 3; weaker links are listed
+  without one (D-125).
 - Shortlist first, then reason: a local pre-filter (OneNote `FindPages`, keyword and alias
   overlap) picks about 30 to 60 candidate pages. That keeps prompts small no matter how large
   the vault gets.

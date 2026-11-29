@@ -18,6 +18,7 @@ Import-Module (Join-Path $PSScriptRoot 'WriterLease.psm1')
 Import-Module (Join-Path $PSScriptRoot 'Index.psm1')
 Import-Module (Join-Path $PSScriptRoot 'MarkdownLines.psm1')
 Import-Module (Join-Path $PSScriptRoot 'MarkdownExport.psm1')   # BodyMarkdown: a page's body outline as Markdown
+Import-Module (Join-Path $PSScriptRoot 'Linker.psm1')           # Get-AnchorStrength: the anchor rule's one home
 
 $script:FixedIndexKeys = @('root', 'bytype', 'az', 'unfiled', 'links', 'archive', 'other', 'state')
 $script:DeletedKeepDays = 60
@@ -290,6 +291,13 @@ function Get-VsBodyMarkdown {
     ConvertFrom-OnePageXml -Xml ([string]$Ctx.Adapter.GetPageContent($PageId)) -SkipRoles @('props', 'backlinks', 'index', 'state', 'summary', 'notes', 'checked', 'history') -LinkStyle page
 }
 
+function Get-VsBodyText {
+    <# The text ObsidiNote wrote on one page, for the Edit form (Get-BodyEditText: body outlines only,
+       links to pages of the vault as obsn:<id>). Read only, in memory. #>
+    param([hashtable]$Ctx, [string]$PageId)
+    Get-BodyEditText -Xml ([string]$Ctx.Adapter.GetPageContent($PageId)) -Model $Ctx.Model
+}
+
 function Invoke-VsUpdatePage {
     param([hashtable]$Ctx, [string]$PageId, [hashtable]$Meta, [object[]]$Outlines, [string]$Title)
     Assert-VsWritable $Ctx
@@ -376,7 +384,9 @@ function Invoke-VsIndexAddPage {
     $old = if ($Ctx.Model.pages.Contains($id)) { $Ctx.Model.pages[$id] } else { $null }
     $rec = @{}
     if ($old) { foreach ($k in @($old.Keys)) { $rec[$k] = $old[$k] } }
-    foreach ($k in 'id', 'title', 'type', 'summary', 'topics', 'aliases', 'links', 'status', 'url', 'host', 'kind', 'summarizedAt', 'archivedFrom', 'link', 'section', 'origin', 'tags', 'entries', 'series', 'meetingAt', 'summaryHash', 'meeting', 'meetingData') { if ($Page.ContainsKey($k)) { $rec[$k] = $Page[$k] } }
+    foreach ($k in 'id', 'title', 'type', 'summary', 'topics', 'aliases', 'links', 'status', 'url', 'host', 'kind', 'summarizedAt', 'archivedFrom', 'link', 'section', 'origin', 'tags', 'entries', 'series', 'meetingAt', 'summaryHash', 'meeting', 'meetingData', 'anchorRule') { if ($Page.ContainsKey($k)) { $rec[$k] = $Page[$k] } }
+    # A page first listed now was written by today's Add: its text follows today's anchor rule.
+    if (-not $old -and -not $Page.ContainsKey('anchorRule')) { $rec.anchorRule = [string](Get-AnchorStrength) }
     # A page made in this session has no OneNote date in the model until the next scan: now.
     if (-not $rec['created']) { $rec.created = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.000Z') }
     if ($Page.ContainsKey('pageId') -and $Page['pageId']) { $rec.oneNoteId = [string]$Page['pageId'] }
@@ -444,6 +454,22 @@ function Invoke-VsMovePage {
     @{ moved = $true; pageId = $newId; from = $from.full; to = $target.name; link = $link; relinked = $re.count; warnings = @($re.warnings); marked = [bool]$Meta.Count }
 }
 
+function Get-VsLinkTargets {
+    <# The pages of the vault that page record $Page links to (its own links), each as
+       @{ link; names = @(title, aliases) }, for the walks over links in its text. -Below: only the
+       links rated under that strength. Targets without a link or outside the index are left out. #>
+    param([hashtable]$Ctx, $Page, [int]$Below = 0)
+    foreach ($l in @($Page.links)) {
+        if (-not $l) { continue }
+        if ($Below -and [int](Get-JsonProp $l 'strength' (Get-JsonProp $l 's' 1)) -ge $Below) { continue }
+        $t = [string](Get-JsonProp $l 'target' (Get-JsonProp $l 't' ''))
+        if (-not $t -or -not $Ctx.Model.pages.Contains($t)) { continue }
+        $tp = $Ctx.Model.pages[$t]
+        if (-not $tp.link) { continue }
+        @{ link = [string]$tp.link; names = @(@([string]$tp.title) + @($tp.aliases | Where-Object { $_ } | ForEach-Object { [string]$_ })) }
+    }
+}
+
 function Invoke-VsRepairBodyLinks {
     <# Upgrade step body-links: on ObsidiNote's page $Id, a link in its own body outline that points
        at no page of the vault any more, and whose text is the title or an alias of a page it links to
@@ -457,18 +483,47 @@ function Invoke-VsRepairBodyLinks {
     if ($p.owner -ne 'obsn' -or -not $p.oneNoteId) { throw "page $Id is not one of ObsidiNote's pages" }
     $live = New-Object 'System.Collections.Generic.HashSet[string]'
     foreach ($q in @($Ctx.Model.pages.Values)) { $g = Get-OneLinkPageGuid ([string]$q.link); if ($g) { [void]$live.Add($g) } }
-    $targets = @(foreach ($l in @($p.links)) {
-        if (-not $l) { continue }
-        $t = [string]$(if ($l -is [Collections.IDictionary]) { if ($l.Contains('target')) { $l['target'] } else { $l['t'] } } else { $l.target })
-        if (-not $t -or -not $Ctx.Model.pages.Contains($t)) { continue }
-        $tp = $Ctx.Model.pages[$t]
-        if (-not $tp.link) { continue }
-        @{ link = [string]$tp.link; names = @(@([string]$tp.title) + @($tp.aliases | Where-Object { $_ } | ForEach-Object { [string]$_ })) }
-    })
+    $targets = @(Get-VsLinkTargets -Ctx $Ctx -Page $p)
     if (-not $targets.Count) { return @{ count = 0 } }
     $r = Repair-ObsnBodyLinks -Xml ($Ctx.Adapter.GetPageContent([string]$p.oneNoteId)) -Targets $targets -LiveGuids $live
     if ($r.count) { $Ctx.Adapter.UpdatePageContent($r.xml) }
     @{ count = [int]$r.count }
+}
+
+function Invoke-VsRemoveWeakAnchors {
+    <# Upgrade step weak-anchors: on ObsidiNote's page $Id, a link in its own body outline to a page it
+       links to below core (Get-AnchorStrength) becomes its own text again (Remove-ObsnWeakAnchors: a
+       link whose text names the page, or is an address, stays). The page stays in the link list.
+       Through the guarded adapter, under the lease. Returns @{ count }. #>
+    param([hashtable]$Ctx, [string]$Id)
+    Assert-VsWritable $Ctx
+    if (-not $Ctx.Model.pages.Contains($Id)) { throw "page $Id is not in the index" }
+    $p = $Ctx.Model.pages[$Id]
+    if ($p.owner -ne 'obsn' -or -not $p.oneNoteId) { throw "page $Id is not one of ObsidiNote's pages" }
+    $targets = @(Get-VsLinkTargets -Ctx $Ctx -Page $p -Below (Get-AnchorStrength))
+    if (-not $targets.Count) { return @{ count = 0 } }
+    $r = Remove-ObsnWeakAnchors -Xml ($Ctx.Adapter.GetPageContent([string]$p.oneNoteId)) -Targets $targets
+    if ($r.count) { $Ctx.Adapter.UpdatePageContent($r.xml) }
+    @{ count = [int]$r.count }
+}
+
+function Invoke-VsMarkAnchorRule {
+    <# Upgrade step weak-anchors: records on the index records of $Ids that their text follows today's
+       anchor rule, so they are not read again at the next start. The records' own dates stay (a check
+       is no change of the page); the Index pages are written once. Returns @{ count }. #>
+    param([hashtable]$Ctx, [string[]]$Ids = @())
+    Assert-VsWritable $Ctx
+    $mark = [string](Get-AnchorStrength)
+    $topics = @(); $n = 0
+    foreach ($id in @($Ids)) {
+        if (-not $id -or -not $Ctx.Model.pages.Contains($id)) { continue }
+        $p = $Ctx.Model.pages[$id]
+        if ([string]$p['anchorRule'] -eq $mark) { continue }
+        $p.anchorRule = $mark; $n++
+        $topics += @($p.topics)
+    }
+    if ($n) { $null = Update-VsIndex -Ctx $Ctx -Topics @($topics | Where-Object { $_ } | Select-Object -Unique) }
+    @{ count = $n }
 }
 
 function Get-VsLinkingPages {
@@ -530,6 +585,7 @@ function Invoke-VaultStoreCall {
         'CreatePage' { return (Invoke-VsCreatePage -Ctx $Ctx @Arguments) }
         'ReadPage' { return (Invoke-VsReadPage -Ctx $Ctx @Arguments) }
         'BodyMarkdown' { return (Get-VsBodyMarkdown -Ctx $Ctx @Arguments) }
+        'BodyText' { return (Get-VsBodyText -Ctx $Ctx @Arguments) }
         'UpdatePage' { return (Invoke-VsUpdatePage -Ctx $Ctx @Arguments) }
         'JournalEntry' { return (Invoke-VsJournalEntry -Ctx $Ctx @Arguments) }
         'WaitingTexts' { return (Get-VsWaitingTexts -Ctx $Ctx) }
@@ -540,6 +596,8 @@ function Invoke-VaultStoreCall {
         'IndexRemovePage' { return (Invoke-VsIndexRemovePage -Ctx $Ctx @Arguments) }
         'RewriteBodyLinks' { return (Invoke-VsRewriteBodyLinks -Ctx $Ctx @Arguments) }
         'RepairBodyLinks' { return (Invoke-VsRepairBodyLinks -Ctx $Ctx @Arguments) }
+        'RemoveWeakAnchors' { return (Invoke-VsRemoveWeakAnchors -Ctx $Ctx @Arguments) }
+        'MarkAnchorRule' { return (Invoke-VsMarkAnchorRule -Ctx $Ctx @Arguments) }
         'IndexUpdatePages' { return (Invoke-VsIndexUpdatePages -Ctx $Ctx @Arguments) }
         'MovePage' { return (Invoke-VsMovePage -Ctx $Ctx @Arguments) }
         'Model' { return $Ctx.Model }
@@ -575,6 +633,8 @@ function New-VaultStore {
         CreatePage      = { param([hashtable]$Page) & $call $ctx 'CreatePage' @{ Page = $Page } }.GetNewClosure()
         ReadPage        = { param([string]$PageId) & $call $ctx 'ReadPage' @{ PageId = $PageId } }.GetNewClosure()
         BodyMarkdown    = { param([string]$PageId) & $call $ctx 'BodyMarkdown' @{ PageId = $PageId } }.GetNewClosure()
+        # Optional (Edit's text field, D-126): the page's own text as Markdown, with what it holds.
+        BodyText        = { param([string]$PageId) & $call $ctx 'BodyText' @{ PageId = $PageId } }.GetNewClosure()
         UpdatePage      = { param([string]$PageId, [hashtable]$Meta, [object[]]$Outlines, [string]$Title) & $call $ctx 'UpdatePage' @{ PageId = $PageId; Meta = $Meta; Outlines = $Outlines; Title = $Title } }.GetNewClosure()
         SetLinkedFrom   = { param([string]$Id, [object[]]$Sources) & $call $ctx 'SetLinkedFrom' @{ Id = $Id; Sources = $Sources } }.GetNewClosure()
         DeletePage      = { param([string]$PageId) & $call $ctx 'DeletePage' @{ PageId = $PageId } }.GetNewClosure()
@@ -583,6 +643,8 @@ function New-VaultStore {
         IndexRemovePage = { param([string]$Id) & $call $ctx 'IndexRemovePage' @{ Id = $Id } }.GetNewClosure()
         RewriteBodyLinks = { param([string]$PageId, [string]$TargetLink, [string]$Text) & $call $ctx 'RewriteBodyLinks' @{ PageId = $PageId; TargetLink = $TargetLink; Text = $Text } }.GetNewClosure()
         RepairBodyLinks = { param([string]$Id) & $call $ctx 'RepairBodyLinks' @{ Id = $Id } }.GetNewClosure()
+        RemoveWeakAnchors = { param([string]$Id) & $call $ctx 'RemoveWeakAnchors' @{ Id = $Id } }.GetNewClosure()
+        MarkAnchorRule  = { param([string[]]$Ids) & $call $ctx 'MarkAnchorRule' @{ Ids = $Ids } }.GetNewClosure()
         # Journal day pages (2026-11-17): append an entry (-Lines) or take one out (-Index/-Heading).
         JournalEntry    = { param([string]$PageId, [object[]]$Lines = @(), [int]$Index = -1, [string]$Heading = '', [hashtable]$Meta = @{}) & $call $ctx 'JournalEntry' @{ PageId = $PageId; Lines = $Lines; Index = $Index; Heading = $Heading; Meta = $Meta } }.GetNewClosure()
         # Optional: the Intake items that still wait for Copilot, with their text (2026-11-18: a meeting

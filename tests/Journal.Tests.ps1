@@ -11,7 +11,7 @@ foreach ($m in 'OneNote', 'PageMeta', 'NotebookStructure', 'Vault', 'WriterLease
 . (Join-Path $here 'SyntheticVault.ps1')
 
 function Get-LogReply([string]$Title, [string]$Topic, [string]$Target = '', [string]$Anchor = '') {
-    $links = if ($Target) { '[{"target": "' + $Target + '", "anchor": "' + $Anchor + '", "strength": 2, "why": "same subject"}]' } else { '[]' }
+    $links = if ($Target) { '[{"target": "' + $Target + '", "anchor": "' + $Anchor + '", "strength": 3, "why": "same subject"}]' } else { '[]' }
     '{"title": "' + $Title + '", "summary": "' + $Title + ' (summary).", "type": "log", "topics": [{"new": "' + $Topic + '"}], "links": ' + $links + ', "aliases": [], "intent": "add"}'
 }
 

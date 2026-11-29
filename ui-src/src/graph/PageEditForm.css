@@ -4,9 +4,13 @@
 .kg-edit__grid {
   display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: var(--space-3) var(--space-4); align-items: start;
 }
-.kg-edit__grid > label { padding-top: var(--space-2); font-size: var(--text-meta); font-weight: 600; color: var(--muted); }
+.kg-edit__grid > label, .kg-edit__label { padding-top: var(--space-2); font-size: var(--text-meta); font-weight: 600; color: var(--muted); }
+.kg-edit__fixed { margin: 0; padding-top: var(--space-2); }
 .kg-edit .field { width: 100%; box-sizing: border-box; }
 .kg-edit__area { resize: vertical; min-height: 56px; font: inherit; }
+/* The page's own text (PageTextField.tsx): room to read some twelve lines; after .kg-edit__area,
+   whose min-height it raises (the field's own fixed height would leave two lines). */
+.kg-edit__area.kg-edit__text { height: 240px; min-height: 120px; }
 .kg-edit__hint { margin: var(--space-1) 0 0; font-size: var(--text-meta); color: var(--muted); }
 .kg-edit__links { margin: 0; padding: 0; border: 0; min-width: 0; }
 .kg-edit__list { display: flex; flex-direction: column; gap: var(--space-2); margin: var(--space-2) 0 0; padding: 0; list-style: none; }
@@ -29,7 +33,7 @@
 
 @media (max-width: 640px) {
   .kg-edit__grid { grid-template-columns: minmax(0, 1fr); }
-  .kg-edit__grid > label { padding-top: 0; }
+  .kg-edit__grid > label, .kg-edit__label, .kg-edit__fixed { padding-top: 0; }
   .kg-edit__link { grid-template-columns: minmax(0, 1fr) 96px; }
   .kg-edit__link input { grid-column: 1 / -1; }
 }

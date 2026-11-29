@@ -835,7 +835,9 @@ function Add-UpgradePlanResults($Ctx, [object[]]$Vaults, $Adapter) {
         $p = @($all | Where-Object { $_.step -eq 'link-bucket' })
         $weak = @($all | Where-Object { $_.step -eq 'link-strength' }).Count
         $toIn = @($p | Where-Object { $_.to -eq 'Internal links' }).Count
-        Add-ValidationResult $Ctx 'V6' 'INFO' "Upgrade plan of $nb" "$($p.Count) link page(s) to move ($toIn to Internal links, $($p.Count - $toIn) to Web links); $weak page(s) with your own links to set to related; the next start of ObsidiNote does it"
+        # weak-anchors (2026-11-29): the pages whose text is read once for links on words below core.
+        $anchors = @($all | Where-Object { $_.step -eq 'weak-anchors' -and $_.type -eq 'check' }).Count
+        Add-ValidationResult $Ctx 'V6' 'INFO' "Upgrade plan of $nb" "$($p.Count) link page(s) to move ($toIn to Internal links, $($p.Count - $toIn) to Web links); $weak page(s) with your own links to set to related; $anchors page(s) to check for links on words to loosely related pages; the next start of ObsidiNote does it"
     }
 }
 

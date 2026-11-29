@@ -431,6 +431,34 @@ function Get-PageBody {
     $r
 }
 
+function Get-BodyEditText {
+    <# The text ObsidiNote wrote on one page, for the Edit form's text field (D-126): only the outlines
+       with obsn.role = body, as Markdown; a link to a page of the model is [text](obsn:<page id>).
+       Returns @{ markdown; outlines (how many body outlines); objects ($true when one holds a
+       picture, a drawing or a file, which Markdown cannot keep) }. Not cut: the caller refuses a text
+       that is too long. Read only, in memory. #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Xml, [Parameter(Mandatory)]$Model)
+    $ids = @{}
+    foreach ($k in $Model.pages.Keys) { $ids[$k] = [string]$k }
+    [xml]$doc = $Xml
+    $ns = Get-OneNs $doc
+    $ctx = @{ targets = (Get-LinkTargets -Model $Model -Names $ids); headings = (Get-HeadingStyles $doc $ns); linkStyle = 'page'; leftOut = $script:NotShown }
+    $parts = New-Object System.Collections.Generic.List[string]
+    $n = 0; $objects = $false
+    foreach ($o in @($doc.DocumentElement.SelectNodes('one:Outline', $ns))) {
+        $role = $o.SelectSingleNode('one:Meta[@name="obsn.role"]', $ns)
+        if (-not $role -or $role.GetAttribute('content') -ne 'body') { continue }
+        $n++
+        if ($o.SelectSingleNode('.//one:Image|.//one:InkDrawing|.//one:InsertedFile|.//one:MediaFile', $ns)) { $objects = $true }
+        $kids = $o.SelectSingleNode('one:OEChildren', $ns)
+        if (-not $kids) { continue }
+        $md = Join-MdBlocks (ConvertFrom-OneChildren $kids $ns $ctx '')
+        if ($md) { $parts.Add($md) }
+    }
+    @{ markdown = (($parts.ToArray() -join "`n`n") -replace "`r`n?", "`n"); outlines = $n; objects = $objects }
+}
+
 function New-ZipBytes {
     <# A zip in memory (entries "<root>/<path>", '/' separators); nothing touches the disk. #>
     param([object[]]$Files, [string]$Root)
@@ -450,4 +478,4 @@ function New-ZipBytes {
     , $out
 }
 
-Export-ModuleMember -Function ConvertTo-SafeName, Get-ExportNames, ConvertFrom-OneHtml, ConvertFrom-OnePageXml, New-FrontMatter, Select-ExportPages, New-MarkdownExport, Limit-BodyText, Get-PageBody
+Export-ModuleMember -Function ConvertTo-SafeName, Get-ExportNames, ConvertFrom-OneHtml, ConvertFrom-OnePageXml, New-FrontMatter, Select-ExportPages, New-MarkdownExport, Limit-BodyText, Get-PageBody, Get-BodyEditText

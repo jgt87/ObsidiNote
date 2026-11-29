@@ -71,7 +71,8 @@ Describe 'Invoke-AddRequest with text' {
         $body = @($page.outlines)[0]['lines']
         @($body).Count | Should Be 2
         $linked = @($body | ForEach-Object { $_['parts'] } | Where-Object { $_['href'] })
-        ($linked | ForEach-Object { "$($_['text'])=$($_['href'])" }) -join '|' | Should Be 'checks who the user is=onenote:#p1|partner portal=onenote:#p2|the old VPN=onenote:#p3'
+        # Only the core link (strength 3) is put on the words; p2 and p3 stay in the link list (D-125).
+        ($linked | ForEach-Object { "$($_['text'])=$($_['href'])" }) -join '|' | Should Be 'checks who the user is=onenote:#p1'
         (@($body)[0]['parts'] | ForEach-Object { $_['text'] }) -join '' | Should Be 'An identity-aware proxy checks who the user is and which device they use before it forwards a request.'
     }
     It 'writes "Linked from" on every target, keeping the pages that already link there' {

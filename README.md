@@ -121,7 +121,7 @@ The map above shows every page as a dot in its topic's area. Bigger dots have mo
 ![Page window: the summary, tags and the page's own text on the left, links out and linked from on the right](docs/screenshots/page.png)
 
 - The page's own text, read from OneNote when you open it (long pages up to 20,000 characters), its summary, tags, links out and **Linked from**. A link to another page opens it here; `←` `→` walk the linked pages.
-- **Change the title or summary where they stand**: click, type, `Enter` saves, `Esc` puts it back. **Edit** changes the type, topics, aliases, a link's address and the links to other pages. The page text itself is changed in OneNote (**Open in OneNote**).
+- **Change the title or summary where they stand**: click, type, `Enter` saves, `Esc` puts it back. **Edit** changes the type, topics, aliases, a link's address, the links to other pages, and the **Page text** of a page you typed or pasted (as Markdown; "Your notes" is never part of it). The text of a meeting, Journal or link page, and a text with a picture or an attached file, is changed in OneNote (**Open in OneNote**).
 - **Ask about this**, **Export as Markdown**, **Focus on this page**.
 - **Archive** puts a page out of the way (Archive / its section, left out of Ask, hidden on the map until you show archived pages); **Restore** or **Undo** brings it back. **Delete** sends it to OneNote's Deleted Pages, which keeps it 60 days. Both always ask first. Picking a type of another section in **Edit** moves the page there.
 

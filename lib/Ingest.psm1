@@ -135,11 +135,17 @@ function Get-UrlHostName {
 
 function Add-AnchorLinks {
     <# Turns the first occurrence of each link's anchor in $Lines (line model, children included)
-       into a link part to the target page. Links without an anchor or a target link are skipped.
-       Returns the new line list. #>
+       into a link part to the target page. Links without an anchor or a target link are skipped,
+       and so is a link rated below core (Get-AnchorStrength; Test-LinkReply already empties those
+       anchors, this holds for any other caller). Returns the new line list. #>
     param([object[]]$Lines = @(), [object[]]$Links = @())
     $todo = New-Object System.Collections.Generic.List[object]
-    foreach ($l in @($Links)) { if ($l -and $l['anchor'] -and $l['link']) { $todo.Add($l) } }
+    $min = Get-AnchorStrength
+    foreach ($l in @($Links)) {
+        if (-not $l -or -not $l['anchor'] -or -not $l['link']) { continue }
+        if ($l.ContainsKey('strength') -and [int]$l['strength'] -lt $min) { continue }
+        $todo.Add($l)
+    }
     if (-not $todo.Count) { return , @($Lines) }
     $state = @{ todo = $todo }
     , @(foreach ($line in @($Lines)) { Add-AnchorLinksToLine -Line $line -State $state })
@@ -1768,7 +1774,7 @@ function Update-LinkItStrength {
 
 # ---------------------------------------------------------------------------- edit a page (D-007)
 
-$script:EditFields = @('title', 'type', 'topics', 'aliases', 'summary', 'url', 'links', 'origin', 'tags')
+$script:EditFields = @('title', 'type', 'topics', 'aliases', 'summary', 'url', 'links', 'origin', 'tags', 'text', 'textWas')
 
 function Test-EditText([string]$Text, [int]$Max) { $Text.Length -le $Max -and $Text -notmatch '[\x00-\x08\x0b\x0c\x0e-\x1f]' }
 
@@ -1883,12 +1889,85 @@ function Get-EditPlan {
     @{ ok = $true; message = ''; changes = $ch }
 }
 
+# The page's text in Edit (D-126). Only the text the person typed or pasted: a page whose text
+# ObsidiNote builds from stored data (a meeting and its series page, a Journal day, a link's summary)
+# would lose the edit at the next import or Update, so it is refused, and so is a text that holds
+# what Markdown cannot keep. The one home of these rules, for the form's read and for the save.
+$script:TextEditMax = 60000
+$script:BuiltTextTypes = @{ 'meeting' = 'a meeting page'; 'log' = 'a Journal page'; 'link-internal' = 'a link page'; 'link-web' = 'a link page' }
+
+function ConvertTo-EditText([string]$Text) { (([string]$Text) -replace "`r`n?", "`n").TrimEnd() }
+
+function Get-TextEditRefusal {
+    <# Why the text of page $Rec cannot be changed in the window ('' = it can). $Body: the store's
+       BodyText of the page ($null: only the rules that need no read). Pure. #>
+    param($Rec, $Body = $null)
+    $type = Get-LkString $Rec 'type'
+    if ($script:BuiltTextTypes.ContainsKey($type)) { return "ObsidiNote writes the text of $($script:BuiltTextTypes[$type]) itself, so a change here would not stay. Open the page in OneNote to add your own notes." }
+    if ($null -eq $Body) { return '' }
+    if ([int]$Body.outlines -ne 1) { return 'This page has no single text block that ObsidiNote wrote. Change its text in OneNote.' }
+    if ($Body.objects) { return 'The text holds a picture, a drawing or a file, which the text box cannot keep. Change this text in OneNote.' }
+    if (([string]$Body.markdown).Length -gt $script:TextEditMax) { return 'The text is longer than 60,000 characters. Change it in OneNote.' }
+    ''
+}
+
+function Get-PageEditText {
+    <# The Edit form's read (GET /api/page/text): @{ status = ok | not-found; id; markdown; editable;
+       reason }. The text is the page's own body outline as Markdown; when it cannot be changed here,
+       editable is $false with the reason and no text. Read only; a failed read throws. #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)]$Store, [Parameter(Mandatory)][string]$Id)
+    $pages = Get-IndexPageMap (Invoke-Store $Store 'GetIndex')
+    if (-not $pages.ContainsKey($Id)) { return @{ status = 'not-found'; id = $Id; markdown = ''; editable = $false; reason = '' } }
+    $rec = $pages[$Id]
+    $why = Get-TextEditRefusal -Rec $rec
+    $md = ''
+    if (-not $why) {
+        $body = Invoke-Store $Store 'BodyText' @{ PageId = (Get-LkString $rec 'pageId') }
+        $why = Get-TextEditRefusal -Rec $rec -Body $body
+        if (-not $why) { $md = ConvertTo-EditText ([string]$body.markdown) }
+    }
+    @{ status = 'ok'; id = $Id; markdown = $md; editable = (-not $why); reason = $why }
+}
+
+function Get-TextEditChange {
+    <# Validates the text asked for page $Rec; nothing is written. $Ask: text (Markdown), and textWas
+       (the text the form opened with: when the page's text is another one now, it was changed in
+       OneNote meanwhile and the save is refused, so no edit made there is lost). Links to pages come
+       as [words](obsn:<id>) and get the page's link. No link is put on words (D-125): the links are
+       the ones in the text. Returns @{ ok; message; lines ($null = the text is as it was) }. #>
+    param($Store, $Rec, $Pages, [hashtable]$Ask)
+    $fail = { param($m) @{ ok = $false; message = $m; lines = $null } }
+    $text = ConvertTo-EditText ([string]$Ask.text)
+    if (-not (Test-EditText $text $script:TextEditMax)) { return (& $fail 'The text can be at most 60,000 characters.') }
+    $body = Invoke-Store $Store 'BodyText' @{ PageId = (Get-LkString $Rec 'pageId') }
+    $why = Get-TextEditRefusal -Rec $Rec -Body $body
+    if ($why) { return (& $fail $why) }
+    $now = ConvertTo-EditText ([string]$body.markdown)
+    if ($Ask.ContainsKey('textWas') -and (ConvertTo-EditText ([string]$Ask.textWas)) -cne $now) { return (& $fail 'The text of this page was changed in OneNote after you opened Edit. Your text was not saved: copy it, close Edit and open it again.') }
+    if ($text -ceq $now) { return @{ ok = $true; message = ''; lines = $null } }
+    $st = @{ bad = '' }
+    $md = [regex]::Replace($text, '\]\(obsn:([^)\s]*)\)', {
+            param($m)
+            $t = [string]$m.Groups[1].Value
+            $link = if ($Pages.ContainsKey($t)) { Get-LkString $Pages[$t] 'link' } else { '' }
+            if (-not $link) { $st.bad = $t; return $m.Value }
+            '](' + $link.Replace(' ', '%20').Replace('(', '%28').Replace(')', '%29') + ')'
+        })
+    if ($st.bad) { return (& $fail "The text links to page '$($st.bad)', which is not in this vault.") }
+    # A blank line only parts two paragraphs: it is no line of the page (the read leaves empty lines
+    # out too, so a saved text reads back as it was typed).
+    $lines = @(ConvertFrom-MarkdownText $md | Where-Object { $_ -and (($_['table']) -or @($_['children']).Count -or (-join @(@($_['parts']) | ForEach-Object { [string]$_['text'] })).Trim()) })
+    @{ ok = $true; message = ''; lines = $lines }
+}
+
 function Edit-Page {
     <# The person edits one of ObsidiNote's pages in the window: title, type (a type or address of
        another section moves the page there, store MovePage; result field moved = the new section),
        topics, aliases, summary, a link page's address, and its links to other pages. Only ObsidiNote's
        own parts are written: the title, the page's obsn.* Meta and the properties outline (the store's
-       UpdatePage); the body and "Your notes" are never touched. The "Linked from" list of every page
+       UpdatePage); "Your notes" is never touched, and the body outline only when `text` is sent
+       (D-126: Get-TextEditChange, with `textWas` the text the form opened with). The "Linked from" list of every page
        whose link changed (or that shows this page's title) is rewritten; the index record is updated,
        which regenerates only the affected Index pages. No Copilot.
        $Changes: any of title, type, topics, aliases, summary, url, links (@(@{ target; strength; why })),
@@ -1931,11 +2010,19 @@ function Invoke-PageEditWrite {
     $plan = Get-EditPlan -Store $Store -Rec $rec -Pages $pages -Ask $Ask
     if (-not $plan.ok) { $r.status = 'invalid'; $r.message = $plan.message; return $r }
     $ch = $plan.changes
+    # The page's own text (D-126): its body outline is written whole; "Your notes" and every other
+    # outline stay as they are.
+    $outlines = @()
+    if ($Ask.ContainsKey('text')) {
+        $tc = Get-TextEditChange -Store $Store -Rec $rec -Pages $pages -Ask $Ask
+        if (-not $tc.ok) { $r.status = 'invalid'; $r.message = $tc.message; return $r }
+        if ($null -ne $tc.lines) { $ch.text = $true; $outlines = @(@{ role = 'body'; lines = @($tc.lines) }) }
+    }
     $r.changed = @($ch.Keys | Where-Object { @('host', 'moveTo') -notcontains $_ } | Sort-Object)
     if (-not $r.changed.Count) { $r.status = 'unchanged'; $r.message = 'Nothing changed.'; return $r }
 
     $meta = @{}; foreach ($k in 'type', 'topics', 'aliases', 'summary', 'url', 'host', 'links', 'origin', 'tags') { if ($ch.ContainsKey($k)) { $meta[$k] = $ch[$k] } }
-    Invoke-Store $Store 'UpdatePage' @{ PageId = $pageId; Meta = $meta; Outlines = @(); Title = $(if ($ch.ContainsKey('title')) { $ch.title } else { $null }) } | Out-Null
+    Invoke-Store $Store 'UpdatePage' @{ PageId = $pageId; Meta = $meta; Outlines = $outlines; Title = $(if ($ch.ContainsKey('title')) { $ch.title } else { $null }) } | Out-Null
     $ix = @{ id = $Id }; foreach ($k in @($meta.Keys)) { $ix[$k] = $meta[$k] }
     if ($ch.ContainsKey('title')) { $ix.title = $ch.title }
     try { Invoke-Store $Store 'IndexUpdatePage' @{ Page = $ix } | Out-Null }
@@ -2103,4 +2190,4 @@ function Rename-Tag {
     $r
 }
 
-Export-ModuleMember -Function Update-SeriesPage, Get-SeriesMergePlan, Invoke-SeriesMerge, Join-MeetingData, Get-RetirePlan, Invoke-PageRetire, Set-PageTags, Rename-Tag, Get-IngestStoreContract, Get-MissingStoreFunctions, New-RequestRef, Invoke-AddRequest, Receive-AddAnswer, Get-ChatAnswerFor, Undo-AddRequest, Update-LinkSummary, Add-AnchorLinks, ConvertTo-BodyLines, Get-IncomingSources, Get-InboxTitle, Add-PageLink, Test-PagesLinked, Edit-Page, Test-WeakLinkIt, Update-LinkItStrength
+Export-ModuleMember -Function Update-SeriesPage, Get-SeriesMergePlan, Invoke-SeriesMerge, Join-MeetingData, Get-RetirePlan, Invoke-PageRetire, Set-PageTags, Rename-Tag, Get-IngestStoreContract, Get-MissingStoreFunctions, New-RequestRef, Invoke-AddRequest, Receive-AddAnswer, Get-ChatAnswerFor, Undo-AddRequest, Update-LinkSummary, Add-AnchorLinks, ConvertTo-BodyLines, Get-IncomingSources, Get-InboxTitle, Add-PageLink, Test-PagesLinked, Edit-Page, Get-PageEditText, Test-WeakLinkIt, Update-LinkItStrength

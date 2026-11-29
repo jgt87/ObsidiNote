@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { editProblem, editProblemAt, editRequest, formFor, linkChoices, moveNote, parseAliases, parseTopics, typeChoices } from './editModel'
+import { editProblem, editProblemAt, editRequest, formFor, linkChoices, moveNote, parseAliases, parseTopics, TEXT_MAX, textProblem, typeChoices, withText } from './editModel'
 import { buildIndex } from './graphIndex'
 import type { GraphModel, GraphPage } from './model'
 
@@ -92,5 +92,28 @@ describe('the edit request', () => {
     expect(editProblemAt({ ...f, links }, false)?.field).toEqual({ name: 'why', link: 1 })
     // A long title is refused on Save, not cut off by the field (no maxLength on it any more).
     expect(editProblemAt({ ...f, title: 't'.repeat(201) }, false)?.text).toMatch(/200 characters/)
+  })
+})
+
+describe('the page text in the edit form (D-126)', () => {
+  const ready = (was: string, value: string) => ({ status: 'ready' as const, was, value })
+  it('adds the text, and the text the form opened with, only when it was read and changed', () => {
+    expect(withText(null, p1, 'v1', ready('One.', 'One.\n\nTwo.'))).toEqual({ id: 'p1', vault: 'v1', text: 'One.\n\nTwo.', textWas: 'One.' })
+    expect(withText({ id: 'p1', vault: 'v1', title: 'T' }, p1, 'v1', ready('One.', 'Two.'))).toEqual({ id: 'p1', vault: 'v1', title: 'T', text: 'Two.', textWas: 'One.' })
+  })
+  it('sends nothing for a text that is the same but for line ends and space at the end', () => {
+    expect(withText(null, p1, 'v1', ready('One.\nTwo.', 'One.\r\nTwo.\n  '))).toBeNull()
+    const req = { id: 'p1', vault: 'v1', title: 'T' }
+    expect(withText(req, p1, 'v1', ready('One.', 'One.'))).toBe(req)
+  })
+  it('never sends a text that was not read: loading, failed, or one that cannot be changed here', () => {
+    expect(withText(null, p1, 'v1', { status: 'loading' })).toBeNull()
+    expect(withText(null, p1, 'v1', { status: 'failed', message: 'No answer.' })).toBeNull()
+    expect(withText(null, p1, 'v1', { status: 'fixed', reason: 'A meeting page.' })).toBeNull()
+  })
+  it('refuses a text over the limit, at the limit not', () => {
+    expect(textProblem(ready('', 'x'.repeat(TEXT_MAX)))).toBe('')
+    expect(textProblem(ready('', 'x'.repeat(TEXT_MAX + 1)))).toMatch(/60,000/)
+    expect(textProblem({ status: 'loading' })).toBe('')
   })
 })

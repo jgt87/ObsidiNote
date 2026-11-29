@@ -633,7 +633,8 @@ date it was first recorded. Quotes are the operator's words.
 - Intent: the bar above the map stays short and holds what is used to move around
 - Decision: links, mentions and "Labels: hubs only" sit in the Filter panel under "Show on the map"; the bar keeps the grouping, Filter, search and Graph/List (the grouping itself stays there, D-096)
 
-## D-100 The page window shows the page's text — active
+## D-100 The page window shows the page's text — replaced
+- Replaced by: D-126
 - Date: 2026-11-15
 - By: operator (design round 2, "Plan all 8", item C)
 - Intent: a page can be read in ObsidiNote without opening OneNote
@@ -785,6 +786,18 @@ date it was first recorded. Quotes are the operator's words.
 - By: operator ("mentions 1 to 10 but the setting is 12")
 - Intent: a setting never shows a value it will not use
 - Decision: when the field is left, a number outside its range becomes the nearest end of the range (`settleNumber` in `model/vaultSettings.ts`)
+
+## D-125 Words become a link only for a core link — active
+- Date: 2026-11-29
+- By: operator ("it sometimes adds a link on part of that note while it shouldn't"; chose "only for links of strength 3", and an upgrade step for existing pages)
+- Intent: the text of a note stays as typed unless the linked page is central to it; a loosely related page is not put on the person's words
+- Decision: an anchor is kept only for a link of strength 3 (`Get-AnchorStrength` in `lib/Linker.psm1`, applied by `Test-LinkReply` and `Add-AnchorLinks`); weaker links stay in the link list without an anchor. Upgrade step `weak-anchors` takes such links out of the body outline of existing pages once (index marker `anchorRule`), keeping a link whose text is the target's title or alias, or an address
+
+## D-126 The page's own text is read in the page window and changed in Edit — active
+- Date: 2026-11-29
+- By: operator ("it seems not possible to directly edit the page content of that card"; chose: editable for pages typed or pasted, refused where ObsidiNote builds the text or Markdown cannot keep it)
+- Intent: a page can be read and corrected in ObsidiNote without opening OneNote, and no edit is made that would be lost or would lose content
+- Decision: the page window shows the page's text read only (`GET /api/page/body`, as D-100 had it); the Edit form has a "Page text" field with the body outline as Markdown (`GET /api/page/text`, saved through `POST /api/page/edit` `text` + `textWas`). Refused, with the reason in the field's place: a meeting, Journal or link page (ObsidiNote writes that text), a text that holds a picture, a drawing or a file, a text over 60,000 characters, and a save when the text was changed in OneNote since the form opened. "Your notes" is never part of it; a save puts no link on words (D-125). Those pages keep "Open in OneNote"
 
 ## Records, not decisions
 - `docs/STATUS.md` — build and probe history: when work was asked for, built and verified

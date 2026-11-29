@@ -51,7 +51,7 @@ function Add-IndexTopic {
 
 function New-PageRecord {
     param([hashtable]$From = @{})
-    $r = @{ key = ''; id = ''; title = ''; type = ''; bucket = ''; section = ''; oneNoteId = ''; link = ''; summary = ''; topics = @(); aliases = @(); status = ''; url = ''; host = ''; kind = ''; summarizedAt = ''; archivedFrom = ''; links = @(); updated = ''; created = ''; entries = @(); owner = 'obsn'; level = 1; parent = ''; origin = ''; tags = @(); series = ''; meetingAt = ''; meetingData = '' }
+    $r = @{ key = ''; id = ''; title = ''; type = ''; bucket = ''; section = ''; oneNoteId = ''; link = ''; summary = ''; topics = @(); aliases = @(); status = ''; url = ''; host = ''; kind = ''; summarizedAt = ''; archivedFrom = ''; links = @(); updated = ''; created = ''; entries = @(); owner = 'obsn'; level = 1; parent = ''; origin = ''; tags = @(); series = ''; meetingAt = ''; meetingData = ''; anchorRule = '' }
     foreach ($k in @($From.Keys)) { $r[$k] = $From[$k] }
     $r.entries = @(@($r.entries) | Where-Object { $_ })
     $r.tags = @(@($r.tags) | Where-Object { $_ } | ForEach-Object { [string]$_ })
@@ -97,7 +97,11 @@ function Test-PageUnfiled { param([hashtable]$Page) (-not @($Page.topics).Count)
 
 # ---------------------------------------------------------------- compact entries (index Meta)
 
-$script:EntryMap = [ordered]@{ id = 'i'; title = 't'; oneNoteId = 'o'; link = 'k'; bucket = 'b'; section = 'c'; type = 'y'; topics = 'p'; summary = 's'; status = 'st'; url = 'u'; host = 'h'; kind = 'kd'; summarizedAt = 'sa'; archivedFrom = 'af'; aliases = 'a'; links = 'l'; updated = 'm'; owner = 'w'; origin = 'or'; tags = 'g'; series = 'sr'; meetingAt = 'ma'; meetingData = 'md' }
+$script:EntryMap = [ordered]@{ id = 'i'; title = 't'; oneNoteId = 'o'; link = 'k'; bucket = 'b'; section = 'c'; type = 'y'; topics = 'p'; summary = 's'; status = 'st'; url = 'u'; host = 'h'; kind = 'kd'; summarizedAt = 'sa'; archivedFrom = 'af'; aliases = 'a'; links = 'l'; updated = 'm'; owner = 'w'; origin = 'or'; tags = 'g'; series = 'sr'; meetingAt = 'ma'; meetingData = 'md'; anchorRule = 'ar' }
+# anchorRule (2026-11-29): the lowest link strength whose anchor is a link in the page's text, as the
+# page was written or last checked ('3' = today's rule, Get-AnchorStrength in lib/Linker.psm1); '' =
+# not checked yet (upgrade step weak-anchors). Index only: after a rebuild scan each page is checked
+# once more, which changes nothing on a page that follows the rule.
 # meetingData (2026-11-19): '1' when the meeting page's notes are in its obsn.meeting Meta, 'none' when
 # its text was read and held none; '' = not read yet (upgrade step series-data). The notes themselves
 # stay on the page, not in the index.

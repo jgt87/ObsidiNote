@@ -466,6 +466,35 @@ function Repair-ObsnBodyLinks {
     }
 }
 
+function Remove-ObsnWeakAnchors {
+    <# Upgrade step weak-anchors (lib/Upgrade.psm1): until 2026-11-29 Add put a link on words of the
+       item for every related page; now only for a core link. In ObsidiNote's own body outline (obsn.role
+       = body only), a link to one of $Targets (@(@{ link; names = @(title, aliases) }): the pages this
+       page links to BELOW core) becomes its own text again. Kept: a link whose text is a name of that
+       page (the text names it, so the link is no guess) or an address (pasted by the person). Matched
+       by the link as written or by its page-id GUID. Returns @{ count; xml } as Convert-ObsnBodyLinks.
+       Pure. #>
+    param([Parameter(Mandatory)][string]$Xml, [object[]]$Targets = @())
+    $byLink = @{}; $byGuid = @{}
+    foreach ($t in @($Targets | Where-Object { $_ -and $_['link'] })) {
+        $names = @{}
+        foreach ($n in @($t['names'] | Where-Object { $_ })) { $names[([string]$n -replace '\s+', ' ').Trim().ToLowerInvariant()] = $true }
+        $byLink[[string]$t['link']] = $names
+        $g = Get-OneLinkPageGuid ([string]$t['link'])
+        if ($g) { $byGuid[$g] = $names }
+    }
+    if (-not $byLink.Count) { return @{ count = 0; xml = '' } }
+    Edit-ObsnBodyAnchors -Xml $Xml -OnLink {
+        param($Href, $Inner)
+        $g = Get-OneLinkPageGuid $Href
+        $names = if ($byLink.ContainsKey([string]$Href)) { $byLink[[string]$Href] } elseif ($g -and $byGuid.ContainsKey($g)) { $byGuid[$g] } else { $null }
+        if ($null -eq $names) { return $null }
+        $text = Get-OneLinkText $Inner
+        if (-not $text -or $names.ContainsKey($text.ToLowerInvariant()) -or $text -match '^[a-z][a-z0-9+.-]*:') { return $null }
+        @{ html = [string]$Inner }
+    }
+}
+
 function Convert-ObsnBodyLinks {
     <# Delete and archive invariants (AGENTS.md, Archive and delete): in the page XML of GetPageContent,
        every link to the page $TargetLink (an onenote: link; matched as written or by its page-id GUID)
@@ -630,4 +659,4 @@ function Write-ObsnPage {
     $Adapter.UpdatePageContent((New-ObsnPageXml @args2))
 }
 
-Export-ModuleMember -Function Get-ObsnRoles, Get-ObsnMetaKeys, ConvertTo-Base36, ConvertFrom-Base36, New-ObsnId, Test-ObsnId, Get-ObsnIdNumber, ConvertTo-TopicPath, Format-TopicPath, ConvertTo-CompactJson, Get-JsonProp, ConvertFrom-JsonList, ConvertTo-ObsnLinksValue, ConvertFrom-ObsnLinksValue, ConvertTo-ObsnMeta, ConvertFrom-ObsnMeta, Split-ObsnMetaValue, Join-ObsnMetaValue, ConvertTo-OneHtml, New-OneLink, New-OneLine, New-ObsnOutlineXml, New-ObsnPageXml, ConvertFrom-ObsnPageXml, ConvertFrom-ObsnPageText, Get-PropertiesLines, Get-LinkedFromLines, Read-ObsnPage, Write-ObsnPage, ConvertTo-TagList, Convert-ObsnBodyLinks, Repair-ObsnBodyLinks, Get-OneLinkPageGuid, ConvertTo-ObsnEntriesValue, ConvertFrom-ObsnEntriesValue, Get-ObsnEntryHeading, Add-ObsnBodyEntry, Remove-ObsnBodyEntry
+Export-ModuleMember -Function Get-ObsnRoles, Get-ObsnMetaKeys, ConvertTo-Base36, ConvertFrom-Base36, New-ObsnId, Test-ObsnId, Get-ObsnIdNumber, ConvertTo-TopicPath, Format-TopicPath, ConvertTo-CompactJson, Get-JsonProp, ConvertFrom-JsonList, ConvertTo-ObsnLinksValue, ConvertFrom-ObsnLinksValue, ConvertTo-ObsnMeta, ConvertFrom-ObsnMeta, Split-ObsnMetaValue, Join-ObsnMetaValue, ConvertTo-OneHtml, New-OneLink, New-OneLine, New-ObsnOutlineXml, New-ObsnPageXml, ConvertFrom-ObsnPageXml, ConvertFrom-ObsnPageText, Get-PropertiesLines, Get-LinkedFromLines, Read-ObsnPage, Write-ObsnPage, ConvertTo-TagList, Convert-ObsnBodyLinks, Repair-ObsnBodyLinks, Remove-ObsnWeakAnchors, Get-OneLinkPageGuid, ConvertTo-ObsnEntriesValue, ConvertFrom-ObsnEntriesValue, Get-ObsnEntryHeading, Add-ObsnBodyEntry, Remove-ObsnBodyEntry

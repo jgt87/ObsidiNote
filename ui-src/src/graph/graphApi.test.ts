@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addLink, editPage, fetchGraph, fetchPageBody, GraphLoadError, LINK_ADD_ROUTE, PAGE_BODY_ROUTE, PAGE_EDIT_ROUTE, renameTag, RETIRE_ROUTES, retirePages, tagPages } from './graphApi'
+import { addLink, editPage, fetchGraph, fetchPageBody, fetchPageText, GraphLoadError, LINK_ADD_ROUTE, PAGE_BODY_ROUTE, PAGE_EDIT_ROUTE, PAGE_TEXT_ROUTE, renameTag, RETIRE_ROUTES, retirePages, tagPages } from './graphApi'
 
 function fakeFetch(status: number, body: unknown, seen: { url?: string; init?: RequestInit } = {}): typeof fetch {
   return (async (url: RequestInfo | URL, init?: RequestInit) => {
@@ -55,6 +55,23 @@ describe('fetchGraph and fetchPageBody', () => {
     expect(headerOf(seen.init)).toBe('1')
     expect(await fetchPageBody('p1', {}, undefined, fakeFetch(200, { markdown: 3 }))).toEqual({ markdown: '', truncated: false })
     await expect(fetchPageBody('p1', {}, undefined, fakeFetch(503, 'text'))).rejects.toThrow('The server answered 503.')
+  })
+  it('reads the text for the Edit form: the text, or why it cannot be changed here', async () => {
+    const seen: { url?: string; init?: RequestInit } = {}
+    expect(await fetchPageText('p1', 'v1', undefined, fakeFetch(200, { id: 'p1', markdown: 'One.', editable: true, reason: '' }, seen))).toEqual({ markdown: 'One.', editable: true, reason: '' })
+    expect(seen.url).toBe(`${PAGE_TEXT_ROUTE}?page=p1&vault=v1`)
+    expect(headerOf(seen.init)).toBe('1')
+    expect(seen.init?.cache).toBe('no-store')
+    // Anything but a literal true is "not here": the form then offers no field.
+    expect(await fetchPageText('p1', '', undefined, fakeFetch(200, { markdown: 3, editable: 'yes', reason: 'A meeting page.' }, seen))).toEqual({ markdown: '', editable: false, reason: 'A meeting page.' })
+    expect(seen.url).toBe(`${PAGE_TEXT_ROUTE}?page=p1`)
+    await expect(fetchPageText('p1', 'v1', undefined, fakeFetch(409, { error: 'Another vault.' }))).rejects.toThrow('Another vault.')
+    await expect(fetchPageText('p1', 'v1', undefined, aborted)).rejects.toMatchObject({ name: 'AbortError' })
+  })
+  it('editPage sends the text and the text the form opened with', async () => {
+    const seen: { url?: string; init?: RequestInit } = {}
+    await editPage({ id: 'p1', vault: 'v1', text: 'Two.', textWas: 'One.' }, fakeFetch(200, { status: 'edited' }, seen))
+    expect(JSON.parse(String(seen.init?.body))).toEqual({ id: 'p1', vault: 'v1', text: 'Two.', textWas: 'One.' })
   })
 })
 

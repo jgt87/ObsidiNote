@@ -5,6 +5,17 @@ versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.12.29] - 2026-11-29
+
+### Added
+- **Edit**: the page window's Edit form has a **Page text** field, so you can change the text of a page you typed or pasted without opening OneNote. The text shows as Markdown (# heading, - list, **bold**, links); "Your notes" is not part of it and is never changed. ObsidiNote puts no links on your words when you save.
+  - A meeting page, a Journal day and a link page have no such field, because ObsidiNote writes that text itself and your change would not stay; a text with a picture, a drawing or an attached file has none either, because the text box cannot keep those. The form says so, and **Open in OneNote** stays the way there.
+  - If the text was changed in OneNote while Edit was open, Save says so and keeps both: nothing is overwritten.
+
+### Changed
+- **Add**: words of your note become a link to another page only when Copilot rates that page as a core link. A page that is only related or loosely related is still listed under "Links out", but no link is put on your words any more (a note about a script got a link to a meeting that only touched the subject).
+- **Existing pages**: at the next start, ObsidiNote takes such links off the words of pages written before (only in the text it wrote itself, never in "Your notes"). The words stay, the page stays in the link list, and a link whose text is the other page's name, or an address you pasted, is kept. The start says how many pages it changed.
+
 ## [v0.12.28] - 2026-11-28
 
 ### Fixed

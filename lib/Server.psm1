@@ -1220,8 +1220,25 @@ function Invoke-LinkAddRoute($State, [string]$Body) {
     @{ status = 200; body = $r }
 }
 
+function Get-PageTextRoute($State, [string]$Query) {
+    <# GET /api/page/text?page=<ObsidiNote page id>[&vault=]: the page's own text for the Edit form
+       (D-126), { id, markdown, editable, reason } (lib/Ingest.psm1 Get-PageEditText: the body outline
+       as Markdown, or editable false with the reason and no text). The active vault only; read only,
+       built in memory, the log gets nothing of it. 400 bad id, 409 another vault, 404 not in the index. #>
+    $id = Get-QueryValue $Query 'page'
+    if (-not (Test-ObsnId $id)) { return @{ status = 400; body = @{ error = 'page must be an ObsidiNote page id.' } } }
+    $vault = Get-QueryValue $Query 'vault'
+    if ($vault -and (-not $State.Vault -or $vault -ne [string]$State.Vault.vaultId)) { return @{ status = 409; body = @{ error = 'Only pages of the active vault can be changed; other sources are read only.' } } }
+    $u = Use-ActiveVault $State
+    if (-not $u.ok) { return @{ status = $u.status; body = @{ error = $u.error } } }
+    try { $x = Get-PageEditText -Store (New-ServerStore $State $u) -Id $id }
+    catch { return @{ status = 500; body = @{ error = 'The page could not be read from OneNote. Try again.' } } }
+    if ($x.status -ne 'ok') { return @{ status = 404; body = @{ error = "Page $id is not in this vault's index." } } }
+    @{ status = 200; body = [ordered]@{ id = [string]$x.id; markdown = [string]$x.markdown; editable = [bool]$x.editable; reason = [string]$x.reason } }
+}
+
 function Invoke-PageEditRoute($State, [string]$Body) {
-    <# POST /api/page/edit {id, title?, type?, topics?, aliases?, summary?, url?, links?, origin?[, vault]}: the
+    <# POST /api/page/edit {id, title?, type?, topics?, aliases?, summary?, url?, links?, origin?, text?, textWas?[, vault]}: the
        person edits a page of the active vault in the window (lib/Ingest.psm1 Edit-Page; no Copilot).
        Only the fields sent change. 400 bad input, 409 another source or read only, 404 not in the index,
        200 edited or unchanged. #>
@@ -1233,7 +1250,7 @@ function Invoke-PageEditRoute($State, [string]$Body) {
         return @{ status = 409; body = @{ error = 'Only pages of the active vault can be changed; other sources are read only.' } }
     }
     $ch = @{}
-    foreach ($k in 'title', 'type', 'summary', 'url', 'origin') {
+    foreach ($k in 'title', 'type', 'summary', 'url', 'origin', 'text', 'textWas') {
         if (-not $b.PSObject.Properties[$k]) { continue }
         $v = $b.$k
         if ($null -ne $v -and $v -isnot [string]) { return @{ status = 400; body = @{ error = "$k must be text." } } }
@@ -1468,6 +1485,7 @@ function Invoke-ApiRoute {
         }
         'GET /api/graph' { return (Get-GraphRoute $State $Query) }
         'GET /api/page/body' { return (Get-PageBodyRoute $State $Query) }
+        'GET /api/page/text' { return (Get-PageTextRoute $State $Query) }
         'GET /api/whats-new' { return @{ status = 200; body = (Get-WhatsNew -AppRoot $State.AppRoot -UpdatedTo "$($State.UpdatedTo)") } }
         'POST /api/active-vault' { return (Set-ActiveVault $State $Body) }
         'POST /api/vault/new' { return (New-VaultRoute $State $Body) }

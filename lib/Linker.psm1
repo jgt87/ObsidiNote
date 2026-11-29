@@ -288,6 +288,12 @@ function New-LinkPrompt {
     $sb.ToString()
 }
 
+# The lowest strength at which a link's anchor (words of the item) becomes a link in the page's text:
+# 3 = core. Below it the link is only listed (Test-LinkReply empties its anchor); the upgrade step
+# weak-anchors takes such links out of text written before 2026-11-29 (lib/Upgrade.psm1).
+$script:AnchorStrength = 3
+function Get-AnchorStrength { $script:AnchorStrength }
+
 function Get-JsonObjectSpan {
     <# The end index of the JSON object that starts at $Start ('{'), or -1. Respects strings. #>
     param([string]$Text, [int]$Start)
@@ -508,6 +514,9 @@ function Test-LinkReply {
         $byTarget[$target] = $rec
         $links += $rec
     }
+    # Words of the item become a link only for a core link (D-125): a loosely related
+    # page stays in the link list, without an anchor, so nothing is put on the person's words.
+    foreach ($l in $links) { if ($l.anchor -and $l.strength -lt $script:AnchorStrength) { $l.anchor = '' } }
     $links = @($links | Sort-Object @{ Expression = { $_.strength }; Descending = $true })
 
     # Aliases.
@@ -527,4 +536,4 @@ function Test-LinkReply {
     @{ ok = ($errors.Count -eq 0); errors = $errors; dropped = $dropped; duplicateOf = $dup; value = $value }
 }
 
-Export-ModuleMember -Function Get-LkProp, Get-LkString, Format-LkTopicPath, Get-LkTopicPaths, Get-TextTerms, Test-PhraseInText, Get-LinkShortlist, New-LinkPrompt, Get-ReplyJson, Get-ReplyJsonObjects, Test-ReplyRef, Test-LinkReply
+Export-ModuleMember -Function Get-LkProp, Get-LkString, Format-LkTopicPath, Get-LkTopicPaths, Get-TextTerms, Test-PhraseInText, Get-LinkShortlist, New-LinkPrompt, Get-ReplyJson, Get-ReplyJsonObjects, Test-ReplyRef, Test-LinkReply, Get-AnchorStrength

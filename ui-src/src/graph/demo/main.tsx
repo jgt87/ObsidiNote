@@ -53,6 +53,7 @@ function Demo() {
         onLinkMention={(a, b) => demo.linkMention(a, b, setLog)}
         onTagPages={(ids, add, remove) => demo.tagPages(ids, add, remove, setLog)}
         loadBody={demo.loadBody}
+        loadText={demo.loadText}
         onAdd={() => setLog('Add')}
         request={find}
         onRequestDone={() => setFind(null)}

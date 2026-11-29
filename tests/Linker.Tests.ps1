@@ -141,6 +141,11 @@ Describe 'Test-LinkReply' {
         @($v.value.links)[0]['link'] | Should Be 'onenote:#p1'
         $v.value.aliases[0] | Should Be 'IAP'
     }
+    It 'keeps the anchor of a core link only: a link below core stays in the list without one (2026-11-29)' {
+        $v = Test-LinkReply -Reply (Get-Reply $good) -Index $idx -Shortlist $sl -Text $script:Text -Types $script:Types
+        (@($v.value.links | ForEach-Object { "$($_['target']):$($_['strength']):$($_['anchor'])" }) -join '|') | Should Be 'p1:3:checks who the user is|p2:2:|p3:1:'
+        @($v.dropped).Count | Should Be 0
+    }
     It 'drops invented targets and links to itself' {
         $j = '{"title":"T","type":"note","links":[{"target":"p999","anchor":"partner portal","strength":2,"why":"x"},{"target":"p4","anchor":"device","strength":2,"why":"y"},{"target":"p50","strength":1}]}'
         $v = Test-LinkReply -Reply (Get-Reply $j) -Index $idx -Shortlist $sl -Text $script:Text -Types $script:Types -SelfId 'p4'
@@ -157,7 +162,7 @@ Describe 'Test-LinkReply' {
         @($v.dropped)[0]['what'] | Should Be 'anchor'
     }
     It 'matches anchors ignoring case and runs of white space, as whole words' {
-        $j = '{"title":"T","type":"note","links":[{"target":"p2","anchor":"Partner   Portal","strength":2},{"target":"p3","anchor":"VP","strength":1}]}'
+        $j = '{"title":"T","type":"note","links":[{"target":"p2","anchor":"Partner   Portal","strength":3},{"target":"p3","anchor":"VP","strength":3}]}'
         $v = Test-LinkReply -Reply (Get-Reply $j) -Index $idx -Shortlist $sl -Text $script:Text -Types $script:Types
         @($v.value.links | Where-Object { $_['target'] -eq 'p2' })[0]['anchor'] | Should Be 'Partner Portal'
         @($v.value.links | Where-Object { $_['target'] -eq 'p3' })[0]['anchor'] | Should Be ''

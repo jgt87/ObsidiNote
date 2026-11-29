@@ -255,6 +255,56 @@ Describe 'GET /api/page/body (in-memory OneNote)' {
     Remove-Item $app -Recurse -Force
 }
 
+Describe 'GET /api/page/text and the text in POST /api/page/edit (D-126, in-memory OneNote)' {
+    $w = New-SyntheticVault -SessionId 'server'
+    $p1 = Find-FakePage $w.f 'Zero-trust networking'
+    $p1.outlines.Clear()
+    # Each outline has its own objectID, as on a real page: a write addresses an outline by it.
+    $n = 0
+    foreach ($x in @(
+            (New-BodyOutline 'body' ((New-BodyOe 'Never trust the network.') + (New-BodyOe 'It replaces <a href="onenote:#p3">the old VPN</a>.'))),
+            (New-BodyOutline 'notes' (New-BodyOe 'My own words.')))) { $n++; $null = $p1.outlines.Add(@{ objectId = "{T$n}"; role = ''; xml = $x.Replace('<one:Outline>', "<one:Outline objectID=""{T$n}"">") }) }
+    $app = New-TempAppRoot
+    $state = New-ServerState -AppRoot $app -Port 8767 -TestAdapter $w.a -SessionId 'server' -Vault $w.open.vault -Lease $w.open.lease -Model $w.open.model
+    $was = "Never trust the network.`n`nIt replaces [the old VPN](obsn:p3)."
+
+    It 'answers the page''s own text, without "Your notes": id, markdown, editable, reason' {
+        $before = $w.f.Writes.Count
+        $r = Invoke-ApiRoute -Method 'GET' -Path '/api/page/text' -Query "page=p1&vault=$($w.v.vaultId)" -State $state
+        $r.status | Should Be 200
+        (@($r.body.Keys) -join ',') | Should Be 'id,markdown,editable,reason'
+        $r.body.markdown | Should BeExactly $was
+        $r.body.editable | Should Be $true
+        $w.f.Writes.Count | Should Be $before
+    }
+    It 'says why a meeting page has no text field, with no text' {
+        $r = Invoke-ApiRoute -Method 'GET' -Path '/api/page/text' -Query 'page=p2' -State $state
+        $r.status | Should Be 200
+        "$($r.body.editable)|$($r.body.markdown)" | Should Be 'False|'
+        $r.body.reason | Should Match 'a meeting page'
+    }
+    It 'refuses a bad id (400), another vault (409) and a page that is not there (404)' {
+        (Invoke-ApiRoute -Method 'GET' -Path '/api/page/text' -Query 'page=../x' -State $state).status | Should Be 400
+        (Invoke-ApiRoute -Method 'GET' -Path '/api/page/text' -Query 'page=p1&vault=cccccccc-0000-4000-8000-000000000003' -State $state).status | Should Be 409
+        (Invoke-ApiRoute -Method 'GET' -Path '/api/page/text' -Query 'page=p99' -State $state).status | Should Be 404
+    }
+    It 'saves a text sent with the text the form opened with, and refuses an older one (400)' {
+        $body = ConvertTo-Json -Compress @{ id = 'p1'; text = "$was`n`nA new line."; textWas = $was }
+        $r = Invoke-ApiRoute -Method 'POST' -Path '/api/page/edit' -Body $body -State $state
+        $r.status | Should Be 200
+        ($r.body.changed -join ',') | Should Be 'text'
+        (Invoke-ApiRoute -Method 'GET' -Path '/api/page/text' -Query 'page=p1' -State $state).body.markdown | Should BeExactly "$was`n`nA new line."
+        (Get-FakeOutlineXml $w.f $p1.id 'notes') | Should Match 'My own words.'
+        $again = Invoke-ApiRoute -Method 'POST' -Path '/api/page/edit' -Body $body -State $state
+        $again.status | Should Be 400
+        $again.body.error | Should Match 'changed in OneNote after you opened Edit'
+    }
+    It 'refuses a text that is not text (400)' {
+        (Invoke-ApiRoute -Method 'POST' -Path '/api/page/edit' -Body '{"id":"p1","text":["a"]}' -State $state).body.error | Should Be 'text must be text.'
+    }
+    Remove-Item $app -Recurse -Force
+}
+
 Describe 'GET /api/page/body on the live server (test port)' {
     $ui = Join-Path $env:TEMP ('obsn-ui-' + [guid]::NewGuid().ToString('N'))
     $null = New-Item -ItemType Directory -Force -Path $ui

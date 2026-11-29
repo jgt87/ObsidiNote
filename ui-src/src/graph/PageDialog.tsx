@@ -19,6 +19,7 @@ import { primaryTopic, type GraphPage } from './model'
 import { dialogKeysHint, pageLinks, type DialogTab } from './pageDialogModel'
 import { DialogFooter, DialogHeader, DialogTabs, NeighbourhoodTab, PageTab, rowNav, TopicTab, type Linking } from './PageDialogParts'
 import { PageEditForm } from './PageEditForm'
+import type { LoadPageText } from './PageTextField'
 import { pageReadOnlyWhy } from './readOnly'
 import { seriesCopies, seriesCount } from '../model/series'
 import type { MergeAnswer } from './mergeModel'
@@ -40,6 +41,9 @@ export interface PageActions {
   onTagPages?: (ids: string[], add: string[], remove: string[]) => Promise<unknown>
   /** Reads the page's own text (GET /api/page/body); without it the window says where the text is. */
   loadBody?: (pageId: string, signal: AbortSignal) => Promise<PageBodyResult>
+  /** Reads the page's own text for the Edit form (GET /api/page/text, D-126); without it Edit has
+   *  no text field. */
+  loadText?: LoadPageText
   /** Archive, Restore or Delete pages of the active vault (POST /api/pages/...). Without confirm,
    *  archive and delete answer with the plan the confirm shows (useRetireFlow). Read-only sources
    *  get none. */
@@ -70,7 +74,7 @@ interface Props extends PageActions {
   notice?: ReactNode
 }
 
-export function PageDialog({ index, pageId, anchorId, onNavigate, onClose, onFocusPage, onPickTag, onAsk, onEditPage, onLinkMention, onTagPages, loadBody, onRetirePages, onMergePages, notice }: Props) {
+export function PageDialog({ index, pageId, anchorId, onNavigate, onClose, onFocusPage, onPickTag, onAsk, onEditPage, onLinkMention, onTagPages, loadBody, loadText, onRetirePages, onMergePages, notice }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
   const [tab, setTab] = useState<DialogTab>('page')
   // Edit form open for this page (closes when another page is shown).
@@ -133,6 +137,7 @@ export function PageDialog({ index, pageId, anchorId, onNavigate, onClose, onFoc
                 setEditing(false)
               }}
               onCancel={() => setEditing(false)}
+              loadText={loadText}
             />
           )
         ) : (

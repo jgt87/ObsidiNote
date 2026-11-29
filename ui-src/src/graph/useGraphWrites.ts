@@ -4,7 +4,7 @@
 import { useMemo } from 'react'
 import { updateLink } from '../add/api'
 import { exportSourceOf } from '../export/exportApi'
-import { addLink, editPage, fetchPageBody, mergeSeries, retirePages, tagPages } from './graphApi'
+import { addLink, editPage, fetchPageBody, fetchPageText, mergeSeries, retirePages, tagPages } from './graphApi'
 import { mentionBetween } from './mentions'
 import type { GraphModel } from './model'
 import type { PageActions } from './PageDialog'
@@ -119,6 +119,17 @@ function useLoadBody(model: GraphModel | null, given: PageActions['loadBody']) {
   }, [given, bodySource])
 }
 
+/** The Edit form's text field: the page's own text, read when the form opens. Only a vault the
+ *  window can write in has one. */
+function useLoadText(model: GraphModel | null, given: PageActions['loadText']) {
+  const vault = canWrite(model) ? model.source.id : null
+  return useMemo<PageActions['loadText']>(() => {
+    if (given) return given
+    if (vault === null) return undefined
+    return (pageId, signal) => fetchPageText(pageId, vault, signal)
+  }, [given, vault])
+}
+
 /** Every action the page window and the List can take on the shown model. */
 export function useGraphWrites(model: GraphModel | null, refresh: () => Promise<void>, given: PageActions) {
   return {
@@ -126,6 +137,7 @@ export function useGraphWrites(model: GraphModel | null, refresh: () => Promise<
     onEditPage: useEditPage(model, refresh, given.onEditPage),
     onTagPages: useTagPages(model, refresh, given.onTagPages),
     loadBody: useLoadBody(model, given.loadBody),
+    loadText: useLoadText(model, given.loadText),
     onRetire: useRetire(model, refresh, given.onRetire),
     onUpdateLink: useUpdateLink(model, refresh, given.onUpdateLink),
     onMergeSeries: useMergeSeries(model, refresh, given.onMergeSeries),

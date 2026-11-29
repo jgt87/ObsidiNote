@@ -38,6 +38,39 @@ export interface PageEditRequest {
   url?: string
   links?: EditLink[]
   origin?: string
+  /** The page's own text as Markdown (D-126), with the text the form opened with: the server
+   *  refuses the save when the page's text is another one by then (changed in OneNote meanwhile). */
+  text?: string
+  textWas?: string
+}
+
+/** What GET /api/page/text answers: the page's own text, or why it cannot be changed here. */
+export interface PageText {
+  markdown: string
+  editable: boolean
+  reason: string
+}
+
+/** The text field of the Edit form: read from OneNote when the form opens, kept in memory only. */
+export type TextField =
+  | { status: 'loading' }
+  | { status: 'failed'; message: string }
+  | { status: 'fixed'; reason: string }
+  | { status: 'ready'; was: string; value: string }
+
+export const TEXT_MAX = 60000
+
+/** What is wrong with the text ('' = nothing; only a text that was read can be wrong). */
+export function textProblem(text: TextField): string {
+  return text.status === 'ready' && text.value.length > TEXT_MAX ? 'The text can be at most 60,000 characters.' : ''
+}
+
+const sameText = (a: string, b: string) => a.replace(/\r\n?/g, '\n').trimEnd() === b.replace(/\r\n?/g, '\n').trimEnd()
+
+/** The request with the page's text added when it was read and changed (null: nothing to save). */
+export function withText(req: PageEditRequest | null, page: GraphPage, vault: string, text: TextField): PageEditRequest | null {
+  if (text.status !== 'ready' || sameText(text.value, text.was)) return req
+  return { ...(req ?? { id: page.id, vault }), text: text.value, textWas: text.was }
 }
 
 const toLine = (topicId: string) => topicId.split('/').map((s) => s.trim()).filter(Boolean).join(' / ')
@@ -121,7 +154,7 @@ export function summaryProblem(summary: string): string {
 }
 
 /** A field of the form a problem belongs to; `link` names the link by its place in the list. */
-export type EditField = { name: 'title' } | { name: 'url' } | { name: 'summary' } | { name: 'why'; link: number }
+export type EditField = { name: 'title' } | { name: 'url' } | { name: 'summary' } | { name: 'text' } | { name: 'why'; link: number }
 
 /** The first thing wrong with the form, in the order of the fields, with the field it is about, so
  *  the form marks that field and puts the focus there (null = nothing). The server checks again. */

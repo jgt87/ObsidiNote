@@ -30,7 +30,7 @@ Describe 'Upgrade: link pages move to the section the current rule asks for' {
     $store = New-VaultStore -Adapter $w.a -Vault $w.open.vault -Model $w.open.model -GetLease { $w.box.lease }.GetNewClosure() -CompanyNames @('fernbrook')
 
     It 'plans only ObsidiNote''s live link pages in the wrong section' {
-        $plan = @(Get-UpgradePlan -Model $w.open.model -CompanyNames @('fernbrook'))
+        $plan = @(Get-UpgradePlan -Model $w.open.model -CompanyNames @('fernbrook') | Where-Object { $_.step -ne 'weak-anchors' })   # its own tests: WeakAnchors.Tests.ps1
         (@($plan | ForEach-Object { "$($_.id):$($_.to):$($_.type)" } | Sort-Object) -join ',') | Should Be 'p10:Internal links:link-internal,p7:Internal links:link-internal'
     }
     $userText = $w.f.Nodes[$snow].outlines | Where-Object { $_.xml -match 'Text the person typed' } | ForEach-Object { $_.xml }
@@ -85,7 +85,7 @@ Describe 'Upgrade: "Link it" links written as loose (1) before 2026-11-14 become
     $user = @($p2.outlines | Where-Object { $_.xml -notmatch 'obsn\.role' } | ForEach-Object { $_.xml }) -join '|'
 
     It 'plans only the page with a weak "Link it" link' {
-        (@(Get-UpgradePlan -Model $w.open.model) | ForEach-Object { "$($_.step):$($_.id)" }) -join ',' | Should Be 'link-strength:p2'
+        (@(Get-UpgradePlan -Model $w.open.model | Where-Object { $_.step -ne 'weak-anchors' }) | ForEach-Object { "$($_.step):$($_.id)" }) -join ',' | Should Be 'link-strength:p2'
     }
     $r = Invoke-VaultUpgrade -Store $w.store
     It 'raises it in the page''s own Meta and its index record, and says so' {
@@ -273,7 +273,7 @@ Describe 'Upgrade: counts pages, not steps' {
     $null = Add-OldLinkPage $w 'p7' 'Service desk article' 'https://fernbrook.service-now.com/kb?id=1' -Links ('[{"t":"p1","s":1,"w":"' + $why + '"}]')
     $w.box.lease = @{ mode = 'readonly'; sessionId = 'other'; holder = 'other'; expires = (Get-Date).AddMinutes(1); statePageId = ''; indexSectionId = '' }
     It 'plans two steps but reports one page' {
-        @(Get-UpgradePlan -Model $w.open.model).Count | Should Be 2
+        @(Get-UpgradePlan -Model $w.open.model | Where-Object { $_.step -ne 'weak-anchors' }).Count | Should Be 2
         $r = Invoke-VaultUpgrade -Store $w.store
         $r.planned | Should Be 1
         (Format-UpgradeStatus $r).detail | Should Match '^1 page\(s\) do not follow'
@@ -334,7 +334,7 @@ Describe 'Upgrade: personal OneDrive links filed under Web links before 2026-11-
         Get-LinkBucket -Url 'https://docs.live.net.example.org/a' | Should Be 'Web links'
     }
     It 'plans the old pages for a move, and only those' {
-        (@(Get-UpgradePlan -Model $w.open.model | ForEach-Object { "$($_.step):$($_.id):$($_.from)>$($_.to):$($_.type)" } | Sort-Object) -join ',') | Should Be 'link-bucket:p7:Web links>Internal links:link-internal,link-bucket:p8:Web links>Internal links:link-internal'
+        (@(Get-UpgradePlan -Model $w.open.model | Where-Object { $_.step -ne 'weak-anchors' } | ForEach-Object { "$($_.step):$($_.id):$($_.from)>$($_.to):$($_.type)" } | Sort-Object) -join ',') | Should Be 'link-bucket:p7:Web links>Internal links:link-internal,link-bucket:p8:Web links>Internal links:link-internal'
     }
     $r = Invoke-VaultUpgrade -Store $w.store
     It 'moves them at the next start and finds nothing to do after it' {

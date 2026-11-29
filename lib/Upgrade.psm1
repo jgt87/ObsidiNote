@@ -35,6 +35,12 @@
 #   series-page (2026-11-19): every series with a meeting page has one series page (kind series)
 #     that links all its meetings; one is made or written again when a meeting is not on it yet. At
 #     start Copilot is not asked: a new series page gets its summary at the next import of the series.
+#   weak-anchors (2026-11-29, operator: words of a note become a link only for a core link): until then
+#     Add put a link on words of the item for every related page. Each live page not checked yet
+#     (index marker anchorRule) that links to a page below core is read once (store RemoveWeakAnchors):
+#     in its own body outline only, such a link becomes its own text again, unless its text names the
+#     page or is an address. The page stays in the link list. Series pages are only marked: their
+#     day links are ObsidiNote's own. The marks are written once (store MarkAnchorRule).
 # Done once: Intake requests leave the index by the scan rule itself (lib/Index.psm1); nothing to move.
 # The log holds counts and ids only. PS 5.1, ASCII only.
 Set-StrictMode -Version 2.0
@@ -42,8 +48,12 @@ Import-Module (Join-Path $PSScriptRoot 'NotebookStructure.psm1')
 Import-Module (Join-Path $PSScriptRoot 'Ingest.psm1')
 Import-Module (Join-Path $PSScriptRoot 'Log.psm1')
 Import-Module (Join-Path $PSScriptRoot 'Meetings.psm1')   # meeting-series: the series name of a title
+Import-Module (Join-Path $PSScriptRoot 'Linker.psm1')     # weak-anchors: Get-AnchorStrength
 
 $script:LinkBuckets = @('Internal links', 'Web links')
+# Steps that only check a page (most need nothing): such a page counts once something changed on it.
+# A series-page step counts as its own item when it runs.
+$script:CheckSteps = @('body-links', 'series-page', 'weak-anchors')
 
 function Get-UpgradePlan {
     <# The pages that do not match the current rules. Pure. Returns @(@{ step; id; from; to; type }). #>
@@ -89,6 +99,8 @@ function Get-UpgradePlan {
     foreach ($p in @($Model.pages.Values)) {
         if ($p.owner -ne 'obsn' -or $p.status -eq 'archived') { continue }
         if (Test-WeakLinkIt -Links @($p.links)) { @{ step = 'link-strength'; id = [string]$p.id; from = ''; to = ''; type = '' } }
+        $weak = Get-WeakAnchorStep $p
+        if ($weak) { $weak }
         $join = Get-MeetingJoinStep $p
         if ($join) { $join }
         $u = [string]$p.url
@@ -99,6 +111,26 @@ function Get-UpgradePlan {
         if ($want -eq $have) { continue }
         @{ step = 'link-bucket'; id = [string]$p.id; from = $have; to = $want; type = $(if ($want -eq 'Internal links') { 'link-internal' } else { 'link-web' }) }
     }
+}
+
+function Get-WeakAnchorStep {
+    <# weak-anchors: a live page of ObsidiNote's whose text was not checked against today's anchor rule
+       (index marker anchorRule). type = check when it links to a page below core (its text is read),
+       else mark (nothing to read: no such link, or a series page, whose day links are ObsidiNote's
+       own). $null when the page carries today's mark. #>
+    param($Page)
+    $p = $Page
+    $min = Get-AnchorStrength
+    if (-not $p.oneNoteId -or [string]$p['anchorRule'] -eq [string]$min) { return $null }
+    $weak = $false
+    if ([string]$p.kind -ne 'series') {
+        foreach ($l in @($p.links)) {
+            if (-not $l) { continue }
+            $s = [int]$(if ($l -is [Collections.IDictionary]) { if ($l.Contains('strength')) { $l['strength'] } else { $l['s'] } } else { $l.strength })
+            if ($s -lt $min) { $weak = $true; break }
+        }
+    }
+    @{ step = 'weak-anchors'; id = [string]$p.id; from = ''; to = ''; type = $(if ($weak) { 'check' } else { 'mark' }) }
 }
 
 function Get-MeetingJoinStep {
@@ -174,7 +206,7 @@ function Invoke-VaultUpgrade {
     [CmdletBinding()]
     param([Parameter(Mandatory)]$Store)
     $sw = [Diagnostics.Stopwatch]::StartNew()
-    $r = [ordered]@{ status = 'none'; planned = 0; changed = 0; moved = 0; raised = 0; relinked = 0; series = 0; topics = 0; meetingData = 0; seriesPages = 0; failed = 0; reason = '' }
+    $r = [ordered]@{ status = 'none'; planned = 0; changed = 0; moved = 0; raised = 0; relinked = 0; unlinked = 0; series = 0; topics = 0; meetingData = 0; seriesPages = 0; failed = 0; reason = '' }
     # Made before the try: when a later step stops the upgrade, the pages already changed and the
     # failures already collected are still reported (code review 2026-11-15).
     $failedIds = @{}; $changedIds = @{}
@@ -184,7 +216,8 @@ function Invoke-VaultUpgrade {
         $plan = @(Get-UpgradePlan -Model $model -InternalHosts @($rules.InternalHosts) -CompanyNames @($rules.CompanyNames))
         # body-links pages are only checked (most need nothing): they count once something changed.
         # series-page steps count as their own item (one series page each), added when they run.
-        $r.planned = @($plan | Where-Object { $_.step -ne 'body-links' -and $_.step -ne 'series-page' } | ForEach-Object { $_.id } | Select-Object -Unique).Count
+        # weak-anchors pages are only checked too, and count once a link was taken out of their text.
+        $r.planned = @($plan | Where-Object { $script:CheckSteps -notcontains $_.step } | ForEach-Object { $_.id } | Select-Object -Unique).Count
         if (-not $plan.Count) { return $r }
         # Read only: say so only when a page is known to differ (body-links pages are only checks).
         try { & $Store.AssertWritable | Out-Null } catch { if ($r.planned) { $r.status = 'skipped'; $r.reason = $_.Exception.Message }; return $r }
@@ -198,10 +231,19 @@ function Invoke-VaultUpgrade {
             }
             $model = & $Store.Model
             $plan = @(Get-UpgradePlan -Model $model -InternalHosts @($rules.InternalHosts) -CompanyNames @($rules.CompanyNames) | Where-Object { $_.step -ne 'meeting-join' })
-            $r.planned = @(@($joins) + @($plan | Where-Object { $_.step -ne 'body-links' -and $_.step -ne 'series-page' }) | ForEach-Object { $_.id } | Select-Object -Unique).Count
+            $r.planned = @(@($joins) + @($plan | Where-Object { $script:CheckSteps -notcontains $_.step }) | ForEach-Object { $_.id } | Select-Object -Unique).Count
         }
         $targets = New-Object System.Collections.Generic.List[string]
+        $checked = New-Object System.Collections.Generic.List[string]
         foreach ($s in $plan) {
+            if ($s.step -eq 'weak-anchors') {
+                # A page that could not be read is not marked: it is tried again at the next start.
+                try {
+                    if ($s.type -eq 'check' -and (& $Store.RemoveWeakAnchors $s.id).count) { $r.unlinked++; $changedIds[$s.id] = $true; $r.planned++ }
+                    $checked.Add([string]$s.id)
+                } catch { $failedIds[$s.id] = $true; $r.planned++; Write-AppLog info upgrade 'Weak anchors failed' @{ step = $s.step; id = $s.id; error = $_.Exception.GetType().Name } }
+                continue
+            }
             if ($s.step -eq 'body-links') {
                 try { if ((& $Store.RepairBodyLinks $s.id).count) { $r.relinked++; $changedIds[$s.id] = $true; $r.planned++ } }
                 catch { $failedIds[$s.id] = $true; $r.planned++; Write-AppLog info upgrade 'Body links failed' @{ step = $s.step; id = $s.id; error = $_.Exception.GetType().Name } }
@@ -257,6 +299,8 @@ function Invoke-VaultUpgrade {
                 try { & $Store.SetLinkedFrom $t (Get-IncomingSources -Index $idx -TargetId $t) | Out-Null } catch { }
             }
         }
+        # One Index write for every page checked (last: a move above gives a page its new record first).
+        if ($checked.Count) { & $Store.MarkAnchorRule ([string[]]$checked.ToArray()) | Out-Null }
         $r.status = if ($failedIds.Count) { 'partial' } else { 'done' }
     } catch {
         # Stopped early: not a page's failure, so it is the reason, not one more failed page.
@@ -276,6 +320,7 @@ function Format-UpgradeStatus {
     if ($Result.moved) { $done += "$($Result.moved) link page(s) moved to the section the current link rule asks for" }
     if ($Result.raised) { $done += "your own links on $($Result.raised) page(s) set to related" }
     if ($Result -is [Collections.IDictionary] -and $Result['relinked']) { $done += "links in the text of $($Result.relinked) page(s) point at the archived pages again" }
+    if ($Result -is [Collections.IDictionary] -and $Result['unlinked']) { $done += "links to loosely related pages taken off the words of $($Result.unlinked) page(s); the pages stay in their link lists" }
     if ($Result -is [Collections.IDictionary] -and $Result['series']) { $done += "$($Result.series) meeting page(s) joined to their series" }
     if ($Result -is [Collections.IDictionary] -and $Result['topics']) { $done += "$($Result.topics) page(s) of a meeting series given the series' topic" }
     if ($Result -is [Collections.IDictionary] -and $Result['meetingData']) { $done += "the notes of $($Result.meetingData) meeting page(s) kept for their series page" }
